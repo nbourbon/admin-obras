@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { useProject } from '../context/ProjectContext'
 import client, { projectsAPI } from '../api/client'
@@ -147,7 +147,10 @@ function Plan({ plan, set }) {
     </div>
   )
 }
-function Editor({ project, draft, run, close }) {
+export function Editor({ project, draft, run, close }) {
+  const [problem, report] = useState(null)
+  const [working, setWorking] = useState(false)
+  const feedback = useRef(null)
   const [members, setMembers] = useState([])
   const [terms, set] = useState(
     draft?.terms || {
@@ -167,11 +170,18 @@ function Editor({ project, draft, run, close }) {
   const [request] = useState(key)
   const [preview, show] = useState(null)
   useEffect(() => {
+    if (problem || preview) {
+      feedback.current?.focus({ preventScroll: true })
+      feedback.current?.scrollIntoView({ block: 'start' })
+    }
+  }, [problem, preview])
+  useEffect(() => {
     run(async () => setMembers((await projectsAPI.members(project)).data))
   }, [project])
   const edit = (patch) => {
     set({ ...terms, ...patch })
     show(null)
+    report(null)
   }
   const update = (i, patch) =>
     edit({
@@ -185,25 +195,67 @@ function Editor({ project, draft, run, close }) {
   const path = '/projects/' + project + '/agreements'
   const submit = (e) => {
     e.preventDefault()
-    run(async () => {
-      if (!preview) {
-        show({
-          ...(await client.post(path + '/preview', terms)).data,
-          seller: terms.seller,
-        })
-        return
-      }
-      await client.post(path, {
-        request_key: request,
-        terms,
-        draft_id: draft?.id,
-        version: draft?.version,
+    if (working) return
+    const field = e.currentTarget.querySelector('input:invalid, select:invalid')
+    if (field) {
+      const buyer = field.closest('[data-buyer]')?.dataset.buyer
+      const label =
+        field.labels?.[0]?.firstChild?.textContent?.trim() ||
+        'Campo obligatorio'
+      report({
+        field,
+        text:
+          (buyer ? 'Comprador ' + buyer + ' · ' : '') +
+          label +
+          ' — ' +
+          field.validationMessage,
       })
-      close()
-    }, true)
+      return
+    }
+    const assigned = total(terms.buyers, 'points')
+    if (assigned !== terms.points) {
+      report({
+        text:
+          'Los compradores suman ' +
+          assigned / 100 +
+          '%. Deben sumar ' +
+          terms.points / 100 +
+          '%.',
+      })
+      return
+    }
+    report(null)
+    setWorking(true)
+    run(async () => {
+      try {
+        if (!preview) {
+          const { data } = await client.post(path + '/preview', terms)
+          if (!Array.isArray(data?.buyers))
+            throw Error('No se recibió el reparto. Volvé a intentar.')
+          show({ ...data, seller: terms.seller })
+          return
+        }
+        await client.post(path, {
+          request_key: request,
+          terms,
+          draft_id: draft?.id,
+          version: draft?.version,
+        })
+        close()
+      } catch (e) {
+        report({
+          text: e.response
+            ? errorText(e)
+            : 'No pudimos completar la solicitud. Revisá la conexión y volvé a intentar.',
+        })
+        return false
+      } finally {
+        setWorking(false)
+      }
+    }, Boolean(preview))
   }
   return (
-    <form onSubmit={submit} className="sheet space-y-4">
+    <form noValidate onSubmit={submit} className="sheet space-y-4">
       <h2>{draft?.id ? 'Editar borrador' : 'Nueva cesión'}</h2>
       <div className="fields">
         <label>
@@ -282,7 +334,11 @@ function Editor({ project, draft, run, close }) {
         {terms.points / 100}%
       </h2>
       {terms.buyers.map((b, i) => (
-        <section key={i} className="bg-slate-50 rounded-lg p-4 space-y-3">
+        <section
+          key={i}
+          data-buyer={i + 1}
+          className="bg-slate-50 rounded-lg p-4 space-y-3"
+        >
           <div className="fields">
             <label>
               Comprador {i + 1}
@@ -383,10 +439,59 @@ function Editor({ project, draft, run, close }) {
           )}
         </p>
       )}
-      {preview && <Summary a={preview} />}
-      <div className="flex gap-3">
-        <button className="primary">
-          {preview ? 'Guardar borrador' : 'Simular reparto'}
+      {(problem || preview) && (
+        <div ref={feedback} tabIndex={-1} className="scroll-mt-24 outline-none">
+          {problem ? (
+            <div
+              role="alert"
+              className="rounded-lg bg-red-50 text-red-900 p-4 space-y-2"
+            >
+              <p className="font-semibold">
+                {preview
+                  ? 'No se guardó el borrador'
+                  : 'No se pudo simular el reparto'}
+              </p>
+              <p>{problem.text}</p>
+              {problem.field && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    problem.field.scrollIntoView({ block: 'center' })
+                    problem.field.focus()
+                  }}
+                >
+                  Ir al campo
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <p
+                role="status"
+                className="rounded-lg bg-teal-50 text-teal-900 p-3 mb-3"
+              >
+                Simulación lista. Revisá el reparto antes de guardar el
+                borrador.
+              </p>
+              <Summary a={preview} />
+            </>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-3">
+        <button
+          type="submit"
+          disabled={working}
+          className="primary"
+          aria-live="polite"
+        >
+          {working
+            ? preview
+              ? 'Guardando…'
+              : 'Simulando…'
+            : preview
+              ? 'Guardar borrador'
+              : 'Simular reparto'}
         </button>
         <button type="button" onClick={close}>
           Cerrar
@@ -1165,8 +1270,8 @@ export default function Agreements({ personal = false }) {
     wait(true)
     warn('')
     try {
-      await fn()
-      if (refresh) {
+      const completed = await fn()
+      if (refresh && completed !== false) {
         await load()
         window.dispatchEvent(new Event('agreements-updated'))
         if (refresh === 'membership') await refreshProjects()
