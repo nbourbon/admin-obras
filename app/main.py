@@ -8,6 +8,7 @@ from starlette.responses import Response
 
 from app.config import get_settings
 from app.database import init_db
+from app.routers.agreements import router as agreements_router
 from app.routers import (
     auth_router,
     users_router,
@@ -74,6 +75,7 @@ app.add_middleware(
 
 # Include routers
 from app.routers.compositions import router as compositions_router
+app.include_router(agreements_router)
 app.include_router(compositions_router)
 app.include_router(auth_router)
 app.include_router(users_router)

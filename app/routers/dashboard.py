@@ -25,6 +25,7 @@ from app.models.user import User
 from app.models.expense import Expense
 from app.models.payment import ParticipantPayment
 from app.models.project import Project
+from app.services.agreements import cash_accounts
 from app.models.project_member import ProjectMember
 from app.models.contribution import Contribution, ContributionStatus
 from app.services.exchange_rate import fetch_blue_dollar_rate
@@ -175,33 +176,15 @@ async def get_dashboard_summary(
     total_balance_ars = Decimal("0")
 
     if project:
-        # Get total approved contributions
-        # Sum based on currency field (Contribution uses generic amount + currency)
-        from app.models.contribution import Currency as ContribCurrency
-        from sqlalchemy import case
-
-        contributions_query = db.query(
-            func.sum(case(
-                (Contribution.currency == ContribCurrency.USD, Contribution.amount),
-                else_=0
-            )).label("total_usd"),
-            func.sum(case(
-                (Contribution.currency == ContribCurrency.ARS, Contribution.amount),
-                else_=0
-            )).label("total_ars"),
-        ).filter(
-            Contribution.project_id == project.id,
-            Contribution.status == ContributionStatus.APPROVED,
-            Contribution.is_deleted == False,
-        )
-        contributions_totals = contributions_query.first()
-        total_contributions_usd = Decimal(str(contributions_totals.total_usd or 0))
-        total_contributions_ars = Decimal(str(contributions_totals.total_ars or 0))
+        from app.services.real_contributions import real_contributions
+        for row in real_contributions(db, project.id):
+            total_contributions_usd += row.total_usd
+            total_contributions_ars += row.total_ars
 
         # Get total member balances
         members_balances = db.query(ProjectMember).filter(
+            cash_accounts(project.id),
             ProjectMember.project_id == project.id,
-            ProjectMember.is_active == True,
         ).all()
 
         # Sum up balances (for DUAL mode, calculate USD equivalent in real-time)

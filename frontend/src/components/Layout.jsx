@@ -1,7 +1,7 @@
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useProject } from '../context/ProjectContext'
-import { notesAPI, paymentsAPI, contributionsAPI } from '../api/client'
+import client, { notesAPI, paymentsAPI, contributionsAPI } from '../api/client'
 import {
   LayoutDashboard,
   Receipt,
@@ -27,6 +27,24 @@ function Layout() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [agreementCount, setAgreementCount] = useState(0)
+  useEffect(() => {
+    let active = true
+    const update = async () => {
+      try {
+        const {data} = await client.get('/agreements/pending')
+        if (active) setAgreementCount(data.count)
+      } catch {
+        if (active) setAgreementCount(0)
+      }
+    }
+    if (currentProject) update()
+    window.addEventListener('agreements-updated', update)
+    return () => {
+      active = false
+      window.removeEventListener('agreements-updated', update)
+    }
+  }, [pathname, currentProject?.id])
   const [unreadNotesCount, setUnreadNotesCount] = useState(0)
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0)
   const [myContributionsCount, setMyContributionsCount] = useState(0)
@@ -106,6 +124,7 @@ function Layout() {
     // Hide "Aportes" if contribution_mode is "direct_payment"
     ...(contributionMode !== 'direct_payment' ? [{ to: '/contributions', icon: TrendingUp, label: 'Aportes' }] : []),
     { to: '/notes', icon: FileText, label: 'Notas' },
+    { to: '/agreements', icon: CreditCard, label: 'Acuerdos' },
     { to: '/projects', icon: Briefcase, label: 'Proyectos' },
   ]
 
@@ -207,6 +226,7 @@ function Layout() {
                 key={item.to}
                 {...item}
                 badge={
+                  item.to === '/agreements' ? agreementCount :
                   item.to === '/notes' ? unreadNotesCount :
                   item.to === '/contributions' ? myContributionsCount :
                   0

@@ -249,6 +249,7 @@ function ProjectSelector() {
           <div className="mx-auto h-16 w-16 flex items-center justify-center rounded-full bg-blue-100 mb-4">
             <Briefcase className="h-10 w-10 text-blue-600" />
           </div>
+          <button className="text-blue-700 mb-3" onClick={() => navigate('/my-agreements')}>Mis acuerdos y cobros</button>
           <h1 className="text-3xl font-bold text-gray-900">Selecciona un Proyecto</h1>
           <p className="mt-2 text-gray-600">
             Elige el proyecto en el que queres trabajar

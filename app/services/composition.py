@@ -41,7 +41,10 @@ def guard_open_date(db, project_id, date):
 def guard_member_edit(db, project_id, old_percentage, new_percentage, removing=False):
     from app.models.project import Project
     db.query(Project).filter_by(id=project_id).with_for_update().one()
-    has_accounts = (last_change(db, project_id) or db.query(Expense.id).filter_by(project_id=project_id).first()
+    from app.models.agreement import Agreement
+    if db.query(Agreement.id).filter_by(project_id=project_id,status="scheduled").first():
+        raise HTTPException(409,"Hay una cesión programada. Cancelala antes de modificar miembros.")
+    has_accounts = (db.query(Agreement.id).filter_by(project_id=project_id,status="active").first() or last_change(db, project_id) or db.query(Expense.id).filter_by(project_id=project_id).first()
                     or db.query(Contribution.id).filter_by(project_id=project_id).first())
     if has_accounts and (removing or dec(old_percentage) != dec(new_percentage)):
         raise HTTPException(409, 'Usá Cambiar composición para modificar participaciones con rebalanceo. Conservá al miembro con 0% para mantener su cuenta.')
@@ -55,7 +58,14 @@ def allocate(total, percentages):
 
 
 def preview(db, project, data):
+    from app.models.agreement import Agreement
+    deals = db.query(Agreement).filter_by(project_id=project.id)
+    if deals.filter_by(status="scheduled").first():
+        raise HTTPException(409, "Hay una cesión programada. Revisá la vigencia antes de rebalancear.")
+    transfer = deals.filter_by(status="active").order_by(Agreement.effective.desc()).first()
     effective = utc(data.effective_at)
+    if transfer and effective.date() <= transfer.effective:
+        raise HTTPException(409, "El rebalanceo debe ser posterior a la última cesión.")
     if effective > datetime.now(timezone.utc):
         raise HTTPException(422, 'El corte debe ser actual o pasado; no se programan cambios futuros.')
     last = last_change(db, project.id)
@@ -107,6 +117,9 @@ def preview(db, project, data):
     assigned = defaultdict(lambda: ZERO)
     pending = defaultdict(lambda: ZERO)
     total, unpaid = ZERO, ZERO
+    # Rebase the already transferred historical responsibility once, without
+    # moving any funds. Later expenses keep their actual per-invoice rounding.
+    transferred = ZERO
     fingerprints = []
     for e in expenses:
         ps = grouped[e.id]
@@ -116,15 +129,25 @@ def preview(db, project, data):
             raise HTTPException(409, f'El gasto #{e.id} ({e.description}) no coincide con sus asignaciones. Conciliá esa diferencia antes del rebalanceo.')
         amount = dec(getattr(e, 'amount_' + currency.lower()))
         total += amount
+        prior = transfer and utc(e.expense_date).date() < transfer.effective
+        if prior:
+            transferred += amount
         for p in ps:
             share = dec(getattr(p, 'amount_due_' + currency.lower()))
-            assigned[p.user_id] += share
+            if not prior:
+                assigned[p.user_id] += share
             if not p.is_paid:
                 unpaid += share
                 pending[p.user_id] += dec(getattr(p, 'amount_due_' + balance_currency.lower()))
             fingerprints.append([p.id, str(p.amount_due_usd), str(p.amount_due_ars), p.is_paid, p.is_pending_approval])
     changes = db.query(CompositionChange).filter_by(project_id=project.id).order_by(CompositionChange.id).all()
+    if transfer:
+        weights = {int(k): Decimal(v) / 100 for k, v in transfer.data["after"].items() if v}
+        for uid, value in allocate(transferred, weights).items():
+            assigned[uid] += value
     for change in changes:
+        if transfer and utc(change.effective_at).date() <= transfer.effective:
+            continue
         for row in change.snapshot['rows']:
             assigned[row['user_id']] -= dec(row['adjustment'])
     represented = {r['user_id'] for r in rows}

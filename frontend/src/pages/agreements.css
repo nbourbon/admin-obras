@@ -1,0 +1,44 @@
+.deals {
+  @apply text-slate-800;
+}
+.deals .sheet {
+  @apply rounded-xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm;
+}
+.deals h2 {
+  @apply text-lg font-semibold;
+}
+.deals h3 {
+  @apply font-semibold;
+}
+.deals summary {
+  @apply font-semibold cursor-pointer text-blue-800 py-2;
+}
+.deals .fields {
+  @apply flex flex-wrap gap-3 items-end my-3;
+}
+.deals label {
+  @apply block text-sm text-slate-700 font-medium;
+}
+.deals .fields label {
+  @apply flex-1 min-w-36 max-w-full;
+}
+.deals input:not([type='checkbox']),
+.deals select {
+  @apply block w-full rounded-lg border border-slate-300 px-2 py-2 mt-1 text-sm bg-white;
+}
+.deals button {
+  @apply rounded-lg border border-blue-200 px-3 py-2 bg-white font-medium text-blue-800 text-sm hover:bg-blue-50 disabled:opacity-50;
+}
+.deals button.primary {
+  @apply bg-blue-700 text-white hover:bg-blue-800;
+}
+.deals table {
+  @apply text-sm text-left w-full whitespace-nowrap;
+}
+.deals th,
+.deals td {
+  @apply py-2 pr-4 border-b border-slate-100;
+}
+.deals th {
+  @apply text-xs text-slate-500;
+}

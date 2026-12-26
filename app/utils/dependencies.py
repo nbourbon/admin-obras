@@ -34,6 +34,8 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    from app.services.agreements import activate_due
+    activate_due(db,user.id)
     return user
 
 
