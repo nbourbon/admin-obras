@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.user import User
 from app.models.expense import Expense, ExpenseStatus
 from app.models.payment import ParticipantPayment
+from app.services.agreements import expense_members, cash_accounts
 from app.models.project_member import ProjectMember
 from app.models.project import Project
 from app.services.balance_audit import record_member_balance_delta
@@ -148,7 +149,7 @@ def create_payments_current_account(
     from app.models.contribution_payment import ContributionPayment
 
     # Serialize balance checks and deductions for this project's member accounts.
-    members = get_project_members(db, expense.project_id, lock_for_update=True)
+    members, weights = expense_members(db, expense, lock=True)
     if not members:
         return []
 
@@ -163,7 +164,7 @@ def create_payments_current_account(
         if any(Decimal(str(payer["amount"])) <= 0 for payer in payers):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Los aportes de los pagadores deben ser mayores que cero")
 
-    if sum((Decimal(str(m.participation_percentage)) for m in members), Decimal(0)) != 100:
+    if sum((weights[m.user_id] for m in members), Decimal(0)) != 100:
         from fastapi import HTTPException
         raise HTTPException(409, "La composición debe sumar 100% antes de cargar gastos")
 
@@ -181,7 +182,7 @@ def create_payments_current_account(
 
     member_amounts = []
     for member in members:
-        percentage = Decimal(str(member.participation_percentage)) / Decimal("100")
+        percentage = weights[member.user_id] / Decimal("100")
         amount_due_usd, amount_due_ars = calc_amounts(percentage)
         member_amounts.append([member, amount_due_usd, amount_due_ars])
 
@@ -190,15 +191,14 @@ def create_payments_current_account(
         diff_usd = Decimal(str(expense.amount_usd)) - sum(a[1] for a in member_amounts)
         diff_ars = Decimal(str(expense.amount_ars)) - sum(a[2] for a in member_amounts)
         if diff_usd != 0 or diff_ars != 0:
-            max_idx = max(range(len(member_amounts)), key=lambda i: member_amounts[i][0].participation_percentage)
+            max_idx = max(range(len(member_amounts)), key=lambda i: weights[member_amounts[i][0].user_id])
             member_amounts[max_idx][1] += diff_usd
             member_amounts[max_idx][2] += diff_ars
 
     # Check if total balance is sufficient
     cash_members = db.query(ProjectMember).filter_by(
         project_id=expense.project_id,
-        is_active=True,
-    ).all()
+    ).filter(cash_accounts(expense.project_id)).all()
     total_balance = sum(Decimal(str(m.balance_ars)) for m in cash_members)
     expense_amount = Decimal(str(expense.amount_ars)) if currency_mode != "USD" else Decimal(str(expense.amount_usd))
 
@@ -449,16 +449,16 @@ def create_participant_payments(
 
     # Use project members if expense has a project, otherwise fall back to global users
     if expense.project_id:
-        members = get_project_members(db, expense.project_id)
+        members, weights = expense_members(db, expense)
 
-        if sum((Decimal(str(m.participation_percentage)) for m in members), Decimal(0)) != 100:
+        if sum((weights[m.user_id] for m in members), Decimal(0)) != 100:
             from fastapi import HTTPException
             raise HTTPException(409, "La composición debe sumar 100% antes de cargar gastos")
 
         # First pass: calculate amounts for all members
         member_amounts = []
         for member in members:
-            percentage = Decimal(str(member.participation_percentage)) / Decimal("100")
+            percentage = weights[member.user_id] / Decimal("100")
             amount_due_usd, amount_due_ars = calc_amounts(percentage)
             member_amounts.append([member, amount_due_usd, amount_due_ars])
 
@@ -470,7 +470,7 @@ def create_participant_payments(
             if diff_usd != 0 or diff_ars != 0:
                 max_idx = max(
                     range(len(member_amounts)),
-                    key=lambda i: member_amounts[i][0].participation_percentage,
+                    key=lambda i: weights[member_amounts[i][0].user_id],
                 )
                 member_amounts[max_idx][1] += diff_usd
                 member_amounts[max_idx][2] += diff_ars

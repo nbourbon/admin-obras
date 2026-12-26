@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import CompositionModal from '../components/CompositionModal'
 import { useState, useEffect } from 'react'
 import { projectsAPI } from '../api/client'
@@ -226,6 +227,7 @@ function ProjectMembers() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900 hidden sm:block">Participantes</h1>
           <p className="text-gray-500">{currentProject.name}</p>
+          <Link className="text-sm font-medium text-blue-700" to="/agreements">Gestionar cesiones y pagos privados →</Link>
         </div>
         {isProjectAdmin && (
           <button

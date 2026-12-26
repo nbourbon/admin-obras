@@ -5,6 +5,7 @@ import { useProject } from './context/ProjectContext'
 import Layout from './components/Layout'
 import Login from './pages/Login'
 import AccountAccess from './pages/AccountAccess'
+import Agreements from './pages/Agreements'
 import Dashboard from './pages/Dashboard'
 import Expenses from './pages/Expenses'
 import ExpenseDetail from './pages/ExpenseDetail'
@@ -45,7 +46,7 @@ function ProtectedRoute({ children }) {
     return <Navigate to="/login" state={{ returnTo: location.pathname + location.search + location.hash }} replace />
   }
 
-  if (showProjectSelector && !linkedProject) {
+  if (showProjectSelector && !linkedProject && location.pathname !== '/my-agreements') {
     return <ProjectSelector />
   }
 
@@ -71,12 +72,14 @@ function App() {
       <Route path="/resend-verification" element={<AccountAccess key="verify" mode="verify" />} />
       <Route path="/account-action" element={<AccountAccess key="action" mode="action" />} />
 
+      <Route path="/my-agreements" element={<ProtectedRoute><Agreements personal /></ProtectedRoute>} />
       <Route path="/" element={
         <ProtectedRoute>
           <Layout />
         </ProtectedRoute>
       }>
         <Route index element={<Navigate to="/dashboard" replace />} />
+        <Route path="agreements" element={<Agreements />} />
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="expenses" element={<Expenses />} />
         <Route path="expenses/:id" element={<ExpenseDetail />} />

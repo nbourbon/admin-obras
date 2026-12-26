@@ -101,6 +101,7 @@ def get_action(db: Session, raw: str):
     member = db.get(ProjectMember, action.member_id) if action.member_id else None
     if action.purpose == 'invite':
         project = db.get(Project, member.project_id) if member else None
-        if not member or not member.is_active or not project or not project.is_active or member.user_id != user.id:
+        from app.services.agreements import pending_invite
+        if not member or (not member.is_active and not pending_invite(db,member)) or not project or not project.is_active or member.user_id != user.id:
             raise HTTPException(400, 'La invitación ya no está vigente.')
     return action, user, member

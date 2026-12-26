@@ -41,7 +41,7 @@ def _split(amount, weights):
 
 def quote_transfer(points: int, capital: int, price: int, buyers: list[Buyer]) -> dict[str, Quote]:
     if any(type(n) is not int for n in (points, capital, price)) or not (
-        0 < points <= 10000 and 0 < price <= capital
+        0 < points <= 10000 and 0 < price and 0 < capital
     ):
         raise ValueError("Revisá el porcentaje, el capital y el precio de venta")
     weights = {b.key: b.points for b in buyers}
@@ -57,7 +57,7 @@ def quote_transfer(points: int, capital: int, price: int, buyers: list[Buyer]) -
     if not remaining and sum(fixed.values()) != capital:
         raise ValueError("El capital asignado no coincide con el total")
     capitals = fixed | _split(capital - sum(fixed.values()), remaining)
-    discounts = _split(capital - price, {b.key: b.points for b in buyers if b.discounted})
+    discounts = _split(abs(capital - price), {b.key: b.points for b in buyers if b.discounted})
     result = {}
     for b in buyers:
         dates = b.due_dates
@@ -65,7 +65,7 @@ def quote_transfer(points: int, capital: int, price: int, buyers: list[Buyer]) -
             any(type(d) is not date for d in dates) or sorted(set(dates)) != list(dates)
         )):
             raise ValueError("Indicá la firma o vencimientos en orden creciente")
-        discount = discounts.get(b.key, 0)
+        discount = discounts.get(b.key, 0) * (1 if capital >= price else -1)
         net = capitals[b.key] - discount
         if net < len(dates):
             raise ValueError("El importe no alcanza para cubrir las cuotas")

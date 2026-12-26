@@ -531,6 +531,9 @@ async def update_expense(
     update_data = expense_data.model_dump(exclude_unset=True)
 
     if "expense_date" in update_data:
+        from app.services.agreements import next_cut
+        if not update_data["expense_date"] or next_cut(db, project.id, expense.expense_date) != next_cut(db, project.id, update_data["expense_date"]):
+            raise HTTPException(409, "La nueva fecha cambia la composición. Revertí y registrá el gasto con la fecha correcta.")
         guard_open_date(db, project.id, expense.expense_date)
         guard_open_date(db, project.id, update_data["expense_date"] or expense.expense_date)
 

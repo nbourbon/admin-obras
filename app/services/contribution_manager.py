@@ -235,10 +235,11 @@ def get_all_member_balances(
 
     For DUAL mode, calculates USD equivalent in real-time using current exchange rate.
     """
+    from app.services.agreements import cash_accounts
     members = (
         db.query(ProjectMember)
         .filter(ProjectMember.project_id == project_id)
-        .filter(ProjectMember.is_active == True)
+        .filter(cash_accounts(project_id))
         .all()
     )
 
@@ -284,28 +285,8 @@ def get_contributions_by_participant(
 
     Sums contributions based on their currency field (generic amount + currency).
     """
-    from sqlalchemy import case
-
-    # Query approved contributions grouped by user (using created_by, not user_id)
-    results = (
-        db.query(
-            Contribution.created_by.label("user_id"),
-            func.sum(case(
-                (Contribution.currency == Currency.USD, Contribution.amount),
-                else_=0
-            )).label("total_usd"),
-            func.sum(case(
-                (Contribution.currency == Currency.ARS, Contribution.amount),
-                else_=0
-            )).label("total_ars"),
-            func.count(Contribution.id).label("contributions_count"),
-        )
-        .filter(Contribution.project_id == project_id)
-        .filter(Contribution.status == ContributionStatus.APPROVED)
-        .filter(Contribution.is_deleted == False)
-        .group_by(Contribution.created_by)
-        .all()
-    )
+    from app.services.real_contributions import real_contributions
+    results = real_contributions(db,project_id).all()
 
     # Get project to determine currency mode
     project = db.query(Project).filter(Project.id == project_id).first()
